@@ -29,7 +29,11 @@ except ImportError:
     TENSORBOARD_AVAILABLE = False
 
 from kinder_rl.agent import BaseRLAgent
-from kinder_rl.gym_utils import get_env_normalization_stats, make_env_ppo
+from kinder_rl.gym_utils import (
+    get_env_normalization_stats,
+    make_env_ppo,
+    wrap_shared_normalization,
+)
 
 _O = TypeVar("_O")
 _U = TypeVar("_U")
@@ -108,6 +112,10 @@ class PPOArgs:
     # Parallelization settings
     async_envs: bool = False
     """Use AsyncVectorEnv instead of SyncVectorEnv for parallel environments."""
+    async_context: Optional[str] = None
+    """Start method of the AsyncVectorEnv workers, e.g. "spawn"; None is the default."""
+    shared_normalization: bool = False
+    """One observation and reward normalizer for all environments, not one each."""
 
     # to be filled in runtime
     batch_size: int = 0
@@ -382,15 +390,18 @@ class PPOAgent(BaseRLAgent[_O, _U]):
                 gamma=self.args.gamma,
                 dense_reward=self.args.dense_reward,
                 dense_reward_scale=self.args.dense_reward_scale,
+                normalize=not self.args.shared_normalization,
             )
             for i in range(self.args.num_envs)
         ]
         envs: gym.vector.VectorEnv
         if self.args.async_envs:
             logging.info("Using AsyncVectorEnv for parallel environments")
-            envs = gym.vector.AsyncVectorEnv(env_fns)
+            envs = gym.vector.AsyncVectorEnv(env_fns, context=self.args.async_context)
         else:
             envs = gym.vector.SyncVectorEnv(env_fns)
+        if self.args.shared_normalization:
+            envs = wrap_shared_normalization(envs, self.args.gamma)  # type: ignore
         assert isinstance(
             envs.single_action_space, gym.spaces.Box
         ), "only continuous action space is supported"

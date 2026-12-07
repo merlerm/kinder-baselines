@@ -33,6 +33,7 @@ def make_env_ppo(
     gamma: float = 0.99,
     dense_reward: bool = False,
     dense_reward_scale: float = 0.1,
+    normalize: bool = True,
 ):
     """Create a single environment instance with appropriate wrappers for PPO.
 
@@ -42,6 +43,8 @@ def make_env_ppo(
         gamma: Discount factor.
         dense_reward: Whether to add dense reward shaping.
         dense_reward_scale: Scale factor for dense reward.
+        normalize: Normalize per environment; False leaves it to
+            wrap_shared_normalization on the vector env.
 
     Note: Video recording should be added later via RecordVideo wrapper if needed.
     """
@@ -59,13 +62,45 @@ def make_env_ppo(
         env = gym.wrappers.FlattenObservation(env)
         env = gym.wrappers.RecordEpisodeStatistics(env)
         env = gym.wrappers.ClipAction(env)
-        env = gym.wrappers.NormalizeObservation(env)
-        env = gym.wrappers.TransformObservation(env, lambda obs: np.clip(obs, -10, 10))
-        env = gym.wrappers.NormalizeReward(env, gamma=gamma)
-        env = gym.wrappers.TransformReward(env, lambda reward: np.clip(reward, -10, 10))
+        if normalize:
+            env = gym.wrappers.NormalizeObservation(env)
+            env = gym.wrappers.TransformObservation(
+                env, lambda obs: np.clip(obs, -10, 10)
+            )
+            env = gym.wrappers.NormalizeReward(env, gamma=gamma)
+            env = gym.wrappers.TransformReward(
+                env, lambda reward: np.clip(reward, -10, 10)
+            )
         return env
 
     return thunk
+
+
+def wrap_shared_normalization(envs: gym.vector.VectorEnv, gamma: float) -> gym.Env:
+    """One observation and reward normalizer for all sub-environments."""
+    wrapped: gym.Env = gym.wrappers.NormalizeObservation(envs)
+    wrapped = gym.wrappers.TransformObservation(
+        wrapped, lambda obs: np.clip(obs, -10, 10)
+    )
+    wrapped = gym.wrappers.NormalizeReward(wrapped, gamma=gamma)
+    return gym.wrappers.TransformReward(
+        wrapped, lambda reward: np.clip(reward, -10, 10)
+    )
+
+
+def _shared_normalizers(envs: gym.Env) -> tuple[Any, Any] | None:
+    """The running statistics of wrap_shared_normalization, if envs has it."""
+    obs_rms = return_rms = None
+    env = envs
+    while isinstance(env, gym.Wrapper):
+        if isinstance(env, gym.wrappers.NormalizeObservation):
+            obs_rms = env.obs_rms
+        if isinstance(env, gym.wrappers.NormalizeReward):
+            return_rms = env.return_rms
+        env = env.env
+    if obs_rms is None or return_rms is None:
+        return None
+    return obs_rms, return_rms
 
 
 def make_env_sac(
@@ -440,8 +475,12 @@ def get_env_normalization_stats(envs: gym.vector.VectorEnv) -> list[dict]:
     Returns one entry per sub-environment. Works for both Sync and Async vector
     envs (Async returns copies, which is sufficient for checkpointing).
     """
-    obs_rms = envs.get_attr("obs_rms")
-    return_rms = envs.get_attr("return_rms")
+    shared = _shared_normalizers(envs)
+    if shared is not None:
+        obs_rms, return_rms = [shared[0]], [shared[1]]
+    else:
+        obs_rms = envs.get_attr("obs_rms")
+        return_rms = envs.get_attr("return_rms")
     # Plain lists/floats keep checkpoints loadable under torch.load's
     # weights_only=True default (torch >= 2.6 rejects pickled numpy arrays).
     return [
@@ -466,13 +505,17 @@ def set_env_normalization_stats(
     so mutation would be silently lost). If fewer stat entries than
     sub-environments are provided, the first entry is broadcast.
     """
-    if isinstance(envs, gym.vector.AsyncVectorEnv):
+    shared = _shared_normalizers(envs)
+    if shared is not None:
+        obs_rms, return_rms = [shared[0]], [shared[1]]
+    elif isinstance(envs, gym.vector.AsyncVectorEnv):
         raise NotImplementedError(
             "Restoring normalization statistics into AsyncVectorEnv is not "
             "supported; build a SyncVectorEnv for evaluation."
         )
-    obs_rms = envs.get_attr("obs_rms")
-    return_rms = envs.get_attr("return_rms")
+    else:
+        obs_rms = envs.get_attr("obs_rms")
+        return_rms = envs.get_attr("return_rms")
     for i, (o, r) in enumerate(zip(obs_rms, return_rms)):
         s = stats[i] if i < len(stats) else stats[0]
         o.mean = np.asarray(s["obs_mean"]).copy()
