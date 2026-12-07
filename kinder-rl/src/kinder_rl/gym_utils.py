@@ -10,6 +10,21 @@ import torch as th
 from gymnasium import spaces
 
 from kinder_rl.dense_rewards import wrap_with_dense_reward
+from kinder_rl.wsp_envs import WSPTaskEnv, is_wsp_env_id
+
+
+def make_base_env(env_id: str, max_episode_steps: int) -> gym.Env:
+    """Create the unwrapped environment for an env id.
+
+    WSP tasks keep their own count-dependent step limits, so ``max_episode_steps``
+    applies only to the other KinDER ids.
+    """
+    if is_wsp_env_id(env_id):
+        return WSPTaskEnv(env_id.removeprefix("wsp:"))
+    if "kinder" in env_id:
+        env = kinder.make(env_id, render_mode="rgb_array")
+        return gym.wrappers.TimeLimit(env, max_episode_steps=max_episode_steps)
+    return gym.make(env_id, render_mode="rgb_array")
 
 
 def make_env_ppo(
@@ -34,11 +49,7 @@ def make_env_ppo(
     def thunk():
         # Create base environment with rgb_array render mode for potential
         # video recording
-        if "kinder" in env_id:
-            env = kinder.make(env_id, render_mode="rgb_array")
-            env = gym.wrappers.TimeLimit(env, max_episode_steps=max_episode_steps)
-        else:
-            env = gym.make(env_id, render_mode="rgb_array")
+        env = make_base_env(env_id, max_episode_steps)
 
         # Apply dense reward wrapper BEFORE flattening (needs object-centric state)
         if dense_reward:
@@ -79,11 +90,7 @@ def make_env_sac(
     def thunk():
         # Create base environment with rgb_array render mode for potential
         # video recording
-        if "kinder" in env_id:
-            env = kinder.make(env_id, render_mode="rgb_array")
-            env = gym.wrappers.TimeLimit(env, max_episode_steps=max_episode_steps)
-        else:
-            env = gym.make(env_id, render_mode="rgb_array")
+        env = make_base_env(env_id, max_episode_steps)
 
         # Apply dense reward wrapper BEFORE flattening (needs object-centric state)
         if dense_reward:

@@ -9,6 +9,8 @@ import kinder
 from omegaconf import DictConfig
 from prpl_utils.gym_agent import Agent
 
+from kinder_rl.wsp_envs import WSPTaskEnv, is_wsp_env_id
+
 _O = TypeVar("_O")
 _U = TypeVar("_U")
 
@@ -42,7 +44,9 @@ class BaseRLAgent(Agent[_O, _U]):
             # Seed the action space for reproducibility
             self.action_space.seed(seed)
         elif env_id is not None:
-            if "kinder" in env_id:
+            if is_wsp_env_id(env_id):
+                temp_env = WSPTaskEnv(env_id.removeprefix("wsp:"))
+            elif "kinder" in env_id:
                 temp_env = kinder.make(env_id)
             else:
                 temp_env = gym.make(env_id)

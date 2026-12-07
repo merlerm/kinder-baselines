@@ -372,6 +372,7 @@ class SACAgent(BaseRLAgent[_O, _U]):
         obs, _ = train_envs.reset()
         episodic_returns: list[float] = []
         step_lengths: list[int] = []
+        successes: list[bool] = []
         # Track step count per environment
         step_counts = [0] * train_envs.num_envs
 
@@ -401,12 +402,14 @@ class SACAgent(BaseRLAgent[_O, _U]):
                     )
                     episodic_returns.append(episode_return)
                     step_lengths.append(step_counts[env_idx])
+                    successes.append(bool(info.get("is_success", False)))
                     # Reset step count for this environment only
                     step_counts[env_idx] = 0
 
         eval_metrics = {
             "episodic_return": episodic_returns,
             "step_length": step_lengths,
+            "success": successes,
         }
         return eval_metrics
 

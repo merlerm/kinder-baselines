@@ -15,6 +15,7 @@ import pandas as pd
 from omegaconf import DictConfig, OmegaConf, read_write
 
 from kinder_rl import create_rl_agents
+from kinder_rl.wsp_envs import is_wsp_env_id
 
 
 def _get_env_name(env_id: str) -> str:
@@ -87,11 +88,17 @@ def _print_results_summary(metrics: dict, cfg: DictConfig) -> None:
 
         # Calculate success rate (episodes with positive return or > -max_steps)
         # Assuming -1 reward per step, success means finishing early
-        threshold = cfg.max_episode_steps
-        successes = sum(1 for l in eval_lengths if l < threshold)
+        if is_wsp_env_id(cfg.env_id):
+            # WSP step limits depend on the object count; success is termination.
+            successes = sum(metrics["eval"]["success"])
+            criterion = "terminated"
+        else:
+            threshold = cfg.max_episode_steps
+            successes = sum(1 for l in eval_lengths if l < threshold)
+            criterion = f"step < {threshold:.0f}"
         success_pct = 100 * successes / len(eval_returns)
         print(
-            f"  Success rate (step < {threshold:.0f}): "
+            f"  Success rate ({criterion}): "
             f"{successes}/{len(eval_returns)} ({success_pct:.1f}%)"
         )
 
