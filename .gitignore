@@ -206,4 +206,5 @@ third_party
 # local test scripts
 multiple_runs.py
 
-.claudekinder-rl/exports/
+.claude
+kinder-rl/exports/
