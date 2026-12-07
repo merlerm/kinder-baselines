@@ -208,3 +208,4 @@ multiple_runs.py
 
 .claude
 kinder-rl/exports/
+kinder-rl/slurm_logs/
