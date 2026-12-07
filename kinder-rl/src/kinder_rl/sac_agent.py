@@ -645,6 +645,16 @@ class SACAgent(BaseRLAgent[_O, _U]):
                             "losses/alpha_loss", alpha_loss.item(), global_step
                         )
 
+        # Capture before saving and before evaluation, which keeps updating them.
+        self.env_normalization_stats = get_env_normalization_stats(envs)
+        _s0 = self.env_normalization_stats[0]
+        logging.info(
+            f"Captured normalization statistics for "
+            f"{len(self.env_normalization_stats)} envs "
+            f"(obs_count={_s0['obs_count']:.0f}); they will be included in "
+            f"saved checkpoints."
+        )
+
         if self.args.save_model:
             model_path = self.log_path / "final_ckpt.pt"
             self.save(str(model_path))
@@ -666,15 +676,6 @@ class SACAgent(BaseRLAgent[_O, _U]):
                 )
 
         # Close environments and writer
-        # Preserve the env-side normalization statistics the policy depends on.
-        self.env_normalization_stats = get_env_normalization_stats(envs)
-        _s0 = self.env_normalization_stats[0]
-        logging.info(
-            f"Captured normalization statistics for "
-            f"{len(self.env_normalization_stats)} envs "
-            f"(obs_count={_s0['obs_count']:.0f}); they will be included in "
-            f"saved checkpoints."
-        )
         envs.close()  # type: ignore
         if self.writer is not None:
             self.writer.close()  # type: ignore
